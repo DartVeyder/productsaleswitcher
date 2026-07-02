@@ -32,31 +32,26 @@ class Product extends ProductCore
         $id_customization = 0
     ) {
         static $active_sales = [];
+        static $custom_sales_config = null;
         
+        if ($custom_sales_config === null) {
+            $sales = json_decode(Configuration::get('MYMODULE_CUSTOM_SALES'), true);
+            $custom_sales_config = is_array($sales) ? $sales : [];
+        }
+
         if ($id_product && !isset($active_sales[$id_product])) {
             $active_sales[$id_product] = Db::getInstance()->getValue('SELECT active_sale FROM `' . _DB_PREFIX_ . 'product_sale_switcher` WHERE id_product = ' . (int)$id_product);
         }
         
         $active_sale = isset($active_sales[$id_product]) && $active_sales[$id_product] ? $active_sales[$id_product] : 'none';
 
-        if ($active_sale === 'sale1') {
-            $id_group_sale = (int)Configuration::get('MYMODULE_GROUP_SALE1');
-            if (!$id_group_sale) {
-                // Fallback lookup
-                $id_group_sale = (int)Db::getInstance()->getValue("SELECT id_group FROM `" . _DB_PREFIX_ . "group_lang` WHERE name = 'Службова_Сейл_1'");
-            }
-            if ($id_group_sale) {
-                $id_group = $id_group_sale;
-                $specific_price = null;
-            }
-        } elseif ($active_sale === 'sale2') {
-            $id_group_sale = (int)Configuration::get('MYMODULE_GROUP_SALE2');
-            if (!$id_group_sale) {
-                $id_group_sale = (int)Db::getInstance()->getValue("SELECT id_group FROM `" . _DB_PREFIX_ . "group_lang` WHERE name = 'Службова_Сейл_2'");
-            }
-            if ($id_group_sale) {
-                $id_group = $id_group_sale;
-                $specific_price = null;
+        if ($active_sale !== 'none') {
+            foreach ($custom_sales_config as $sale) {
+                if ($sale['id'] === $active_sale) {
+                    $id_group = (int)$sale['id_group'];
+                    $specific_price = null;
+                    break;
+                }
             }
         }
 
