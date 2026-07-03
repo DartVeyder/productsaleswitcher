@@ -449,11 +449,30 @@ class ProductSaleSwitcher extends Module
             <p>' . $this->l('Наразі немає товарів з налаштованою знижкою (Специфічною ціною) для будь-якого Сейлу.') . '</p></div>';
         }
 
+        $optionsHtml = '<option value="none">' . $this->l('Вимкнено') . '</option>';
+        foreach ($sales as $saleOption) {
+            $optionsHtml .= '<option value="' . pSQL($saleOption['id']) . '">' . pSQL($saleOption['name']) . '</option>';
+        }
+
         $html = '<div class="panel">
             <h3><i class="icon-list-ul"></i> ' . $this->l('Список товарів з акційними цінами') . ' <span class="badge">' . count($products) . '</span></h3>
+            
+            <div class="row" style="margin-bottom: 15px;">
+                <div class="col-lg-12">
+                    <div class="form-inline">
+                        <label style="margin-right: 10px;">' . $this->l('Масова дія:') . '</label>
+                        <select id="bulk-sale-select" class="custom-select" style="max-width: 200px; display: inline-block; margin-right: 10px;">
+                            ' . $optionsHtml . '
+                        </select>
+                        <button type="button" class="btn btn-primary" id="btn-bulk-apply"><i class="icon-check"></i> ' . $this->l('Застосувати до обраних') . '</button>
+                    </div>
+                </div>
+            </div>
+
             <table class="table">
                 <thead>
                     <tr>
+                        <th class="fixed-width-xs text-center"><input type="checkbox" id="bulk-select-all" /></th>
                         <th class="fixed-width-xs text-center">ID</th>
                         <th>' . $this->l('Назва товару') . '</th>
                         <th class="text-center">' . $this->l('Базова ціна') . '</th>
@@ -468,10 +487,11 @@ class ProductSaleSwitcher extends Module
             $basePrice = Product::getPriceStatic((int) $p['id_product'], true, null, 6, null, false, false);
             $activeSaleId = $p['active_sale'];
             
-            $statusLabel = '<span class="label label-default" style="font-size:12px;padding:4px 8px;">Вимкнено</span>';
-            if (isset($salesById[$activeSaleId])) {
-                $statusLabel = '<span class="label label-success" style="font-size:12px;padding:4px 8px;">' . pSQL($salesById[$activeSaleId]['name']) . '</span>';
+            $optionsHtml = '<option value="none" ' . ($activeSaleId == 'none' ? 'selected' : '') . '>Вимкнено</option>';
+            foreach ($sales as $saleOption) {
+                $optionsHtml .= '<option value="' . pSQL($saleOption['id']) . '" ' . ($activeSaleId == $saleOption['id'] ? 'selected' : '') . '>' . pSQL($saleOption['name']) . '</option>';
             }
+            $statusSelect = '<select class="custom-select product-sale-select" data-id-product="' . (int)$p['id_product'] . '" style="width: auto; display: inline-block;">' . $optionsHtml . '</select>';
             
             $sql_sps = "SELECT id_group, price, reduction, reduction_type 
                         FROM `" . _DB_PREFIX_ . "specific_price` 
@@ -519,22 +539,104 @@ class ProductSaleSwitcher extends Module
             }
 
             $editLink = $this->context->link->getAdminLink('AdminProducts', true, ['id_product' => $p['id_product'], 'updateproduct' => 1]);
+            $previewLink = $this->context->link->getProductLink((int) $p['id_product']);
 
             $html .= '<tr>
+                <td class="text-center"><input type="checkbox" class="bulk-select-item" value="' . (int) $p['id_product'] . '" /></td>
                 <td class="text-center">' . (int) $p['id_product'] . '</td>
                 <td>' . pSQL($p['name']) . '</td>
                 <td class="text-center"><del class="text-muted">' . Tools::displayPrice($basePrice) . '</del></td>
-                <td class="text-center">' . $statusLabel . '</td>
+                <td class="text-center">' . $statusSelect . '</td>
                 <td class="text-center">' . $saleHtml . '</td>
                 <td class="text-center">
-                    <a href="' . $editLink . '" class="btn btn-default" target="_blank">
-                        <i class="icon-edit"></i> ' . $this->l('Редагувати') . '
-                    </a>
+                    <div class="btn-group-action">
+                        <div class="btn-group">
+                            <a href="' . $previewLink . '" class="btn btn-default" target="_blank" title="' . $this->l('Переглянути на сайті') . '">
+                                <i class="icon-eye"></i> ' . $this->l('На сайті') . '
+                            </a>
+                            <a href="' . $editLink . '" class="btn btn-default" target="_blank" title="' . $this->l('Редагувати') . '">
+                                <i class="icon-edit"></i> ' . $this->l('Редагувати') . '
+                            </a>
+                        </div>
+                    </div>
                 </td>
             </tr>';
         }
 
         $html .= '</tbody></table></div>';
+
+        $ajaxUrl = $this->_path . 'ajax.php';
+        $html .= '<script>
+            $(document).ready(function() {
+                $(".product-sale-select").on("change", function() {
+                    var active_sale = $(this).val();
+                    var id_product = $(this).data("id-product");
+                    
+                    $.ajax({
+                        url: "' . $ajaxUrl . '",
+                        type: "POST",
+                        dataType: "json",
+                        data: {
+                            ajax: true,
+                            id_product: id_product,
+                            active_sale: active_sale
+                        },
+                        success: function(response) {
+                            if (response.success) {
+                                $.growl.notice({ title: "Успіх", message: "Статус оновлено для товару #" + id_product });
+                            } else {
+                                $.growl.error({ title: "Помилка", message: response.error || "Не вдалося зберегти" });
+                            }
+                        },
+                        error: function() {
+                            $.growl.error({ title: "Помилка", message: "Помилка запиту до сервера" });
+                        }
+                    });
+                });
+
+                $("#bulk-select-all").on("change", function() {
+                    $(".bulk-select-item").prop("checked", $(this).prop("checked"));
+                });
+
+                $("#btn-bulk-apply").on("click", function() {
+                    var selectedIds = [];
+                    $(".bulk-select-item:checked").each(function() {
+                        selectedIds.push($(this).val());
+                    });
+                    
+                    if (selectedIds.length === 0) {
+                        $.growl.warning({ title: "Увага", message: "Виберіть хоча б один товар" });
+                        return;
+                    }
+                    
+                    var active_sale = $("#bulk-sale-select").val();
+                    
+                    $.ajax({
+                        url: "' . $ajaxUrl . '",
+                        type: "POST",
+                        dataType: "json",
+                        data: {
+                            ajax: true,
+                            id_products: selectedIds,
+                            active_sale: active_sale
+                        },
+                        success: function(response) {
+                            if (response.success) {
+                                $.growl.notice({ title: "Успіх", message: "Статус успішно оновлено для обраних товарів" });
+                                $.each(selectedIds, function(index, id) {
+                                    $(".product-sale-select[data-id-product=\'" + id + "\']").val(active_sale);
+                                });
+                            } else {
+                                $.growl.error({ title: "Помилка", message: response.error || "Не вдалося зберегти" });
+                            }
+                        },
+                        error: function() {
+                            $.growl.error({ title: "Помилка", message: "Помилка запиту до сервера" });
+                        }
+                    });
+                });
+            });
+        </script>';
 
         return $html;
     }
